@@ -207,7 +207,11 @@ const anularFactura = async (
       0,
     );
 
-    const pagadoInicial = movimientoPago.reduce(
+    // FIX (Bug 1): la variable declarada arriba es "movimientosPago"
+    // (plural). Antes se referenciaba "movimientoPago" (singular, nunca
+    // declarada), lo que rompía la función con ReferenceError en cada
+    // llamada.
+    const pagadoInicial = movimientosPago.reduce(
       (sum, m) => sum + Number(m.monto),
       0,
     );
@@ -330,7 +334,13 @@ const anularFactura = async (
 
       movimientoCaja = await cajaModel.registrarMovimiento(client, {
         tipo: 'egreso',
-        origen: 'devolucion_factura',
+        // FIX (Bug 2): 'devolucion_factura' no está permitido por la
+        // constraint caja_movimiento_origen_check (solo admite
+        // 'venta' | 'pago_cc' | 'gasto' | 'retiro' | 'otro'). Se usa
+        // 'otro' para no tocar el esquema sin confirmación; la
+        // trazabilidad hacia la factura queda igual, vía
+        // id_referencia + observaciones.
+        origen: 'otro',
         forma_pago: formaPagoDevolucion,
         monto: montoPagado,
         id_referencia: Number(id_factura),
@@ -386,7 +396,6 @@ const anularFactura = async (
     client.release();
   }
 };
-
 module.exports = {
   crear,
   obtenerTodas,
