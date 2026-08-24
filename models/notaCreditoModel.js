@@ -100,7 +100,9 @@ const obtenerPorId = async (id_nota_credito) => {
       u.nombre AS cliente_nombre,
       u.apellido AS cliente_apellido,
       u.email AS cliente_email,
-      f.id_factura
+      f.id_factura,
+      f.fecha AS fecha_factura,
+      f.total AS total_factura
     FROM public.nota_credito nc
     JOIN public.usuario u
       ON u.id_usuario = nc.id_cliente
@@ -117,7 +119,7 @@ const obtenerPorId = async (id_nota_credito) => {
 
   const detalleRes = await pool.query(`
     SELECT
-      ncd.id_nota_credito_detalle,
+      ncd.id_detalle,
       ncd.id_producto,
       ncd.id_variante,
       pr.nombre AS nombre_producto,
@@ -131,7 +133,7 @@ const obtenerPorId = async (id_nota_credito) => {
     LEFT JOIN public.producto_variantes pv
       ON pv.id_variante = ncd.id_variante
     WHERE ncd.id_nota_credito = $1
-    ORDER BY ncd.id_nota_credito_detalle ASC
+    ORDER BY ncd.id_detalle ASC
   `, [id_nota_credito]);
 
   return {
