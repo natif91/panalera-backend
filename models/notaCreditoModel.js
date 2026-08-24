@@ -93,9 +93,56 @@ const obtenerPorCliente = async (id_cliente) => {
 
   return result.rows;
 };
+const obtenerPorId = async (id_nota_credito) => {
+  const notaRes = await pool.query(`
+    SELECT
+      nc.*,
+      u.nombre AS cliente_nombre,
+      u.apellido AS cliente_apellido,
+      u.email AS cliente_email,
+      f.id_factura
+    FROM public.nota_credito nc
+    JOIN public.usuario u
+      ON u.id_usuario = nc.id_cliente
+    JOIN public.factura f
+      ON f.id_factura = nc.id_factura
+    WHERE nc.id_nota_credito = $1
+  `, [id_nota_credito]);
+
+  const nota = notaRes.rows[0];
+
+  if (!nota) {
+    return null;
+  }
+
+  const detalleRes = await pool.query(`
+    SELECT
+      ncd.id_nota_credito_detalle,
+      ncd.id_producto,
+      ncd.id_variante,
+      pr.nombre AS nombre_producto,
+      pv.nombre_variante,
+      ncd.cantidad,
+      ncd.precio_unitario,
+      ncd.subtotal
+    FROM public.nota_credito_detalle ncd
+    JOIN public.producto pr
+      ON pr.id_producto = ncd.id_producto
+    LEFT JOIN public.producto_variantes pv
+      ON pv.id_variante = ncd.id_variante
+    WHERE ncd.id_nota_credito = $1
+    ORDER BY ncd.id_nota_credito_detalle ASC
+  `, [id_nota_credito]);
+
+  return {
+    ...nota,
+    detalle: detalleRes.rows,
+  };
+};
 
 module.exports = {
   crear,
   obtenerTodas,
   obtenerPorCliente,
+  obtenerPorId,
 };

@@ -4,7 +4,13 @@ const controller = require('../controllers/notaCreditoController');
 const verificarToken = require('../middlewares/auth');
 const verificarRol = require('../middlewares/roles');
 
-router.get('/', verificarToken, verificarRol(['dueno']), controller.listar);
+router.get('/', verificarToken, verificarRol(['dueno']), controller.listar);router.get(
+  '/:id',
+  verificarToken,
+  verificarRol(['dueno']),
+  controller.obtenerPorId
+);
+
 router.get('/cliente/:id_cliente', verificarToken, verificarRol(['dueno']), controller.listarPorCliente);
 
 module.exports = router;
