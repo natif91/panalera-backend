@@ -1,4 +1,5 @@
 const pool = require('../db');
+const stockService = require('../services/stockService');
 
 const crear = async (client, {
   id_cliente,
@@ -43,9 +44,18 @@ const crear = async (client, {
     [id_cliente, id_factura, montoNumerico, motivo, id_usuario],
   );
 
-  const nota = ncRes.rows[0];
+   const nota = ncRes.rows[0];
 
   for (const d of detalles) {
+    if (!d.id_variante) {
+      throw new Error(`El ítem del producto ID ${d.id_producto} debe indicar una variante para devolver stock.`);
+    }
+
+    const cantidad = Number(d.cantidad);
+    if (!Number.isFinite(cantidad) || cantidad <= 0) {
+      throw new Error(`Cantidad inválida en la devolución del producto ID ${d.id_producto}.`);
+    }
+
     await client.query(
       `INSERT INTO public.nota_credito_detalle
         (id_nota_credito, id_producto, id_variante, cantidad, precio_unitario, subtotal)
@@ -53,12 +63,23 @@ const crear = async (client, {
       [
         nota.id_nota_credito,
         d.id_producto,
-        d.id_variante || null,
-        d.cantidad,
+        d.id_variante,
+        cantidad,
         d.precio_unitario,
         d.subtotal,
       ],
     );
+
+    await stockService.aplicarMovimientoStock({
+      client,
+      id_producto: d.id_producto,
+      id_variante: d.id_variante,
+      cantidad,
+      operacion: stockService.OPERACIONES_STOCK.DEVOLUCION,
+      tipoMovimiento: stockService.TIPOS_MOVIMIENTO.DEVOLUCION_CLIENTE,
+      origen: { tipo: 'NOTA_CREDITO', id: nota.id_nota_credito },
+      metadata: { id_usuario, motivo: motivo || 'Devolución por nota de crédito' },
+    });
   }
 
   return nota;

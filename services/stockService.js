@@ -42,30 +42,30 @@ async function aplicarMovimientoStock({
     throw new Error(`Operación de stock no soportada: '${operacion}'.`);
   }
 
-  if (!origen.tipo || !origen.id) {
+   if (!origen.tipo || !origen.id) {
     throw new Error('El origen (tipo e id) es obligatorio para registrar en Kardex.');
+  }
+
+  // El stock se maneja exclusivamente a nivel de variante (producto no tiene columna stock).
+  if (!id_variante) {
+    throw new Error('id_variante es obligatorio: el stock se gestiona únicamente a nivel de variante.');
   }
 
   const factor = FACTOR_OPERACION[operacion];
   let stockAnterior = 0;
   let stockNuevo = 0;
 
-  // 1. Lectura explícita de stock anterior (Lock FOR UPDATE)
-  if (id_variante) {
-    const resPrev = await client.query(
-      `SELECT stock FROM public.producto_variantes WHERE id_variante = $1 FOR UPDATE`,
-      [id_variante]
-    );
-    if (resPrev.rowCount === 0) throw new Error(`Variante ID ${id_variante} no encontrada.`);
-    stockAnterior = Number(resPrev.rows[0].stock);
-  } else {
-    const resPrev = await client.query(
-      `SELECT stock FROM public.producto WHERE id_producto = $1 FOR UPDATE`,
-      [id_producto]
-    );
-    if (resPrev.rowCount === 0) throw new Error(`Producto ID ${id_producto} no encontrado.`);
-    stockAnterior = Number(resPrev.rows[0].stock);
+  // 1. Lectura explícita de stock anterior (Lock FOR UPDATE) + validación de pertenencia
+  const resPrev = await client.query(
+    `SELECT stock, id_producto AS id_producto_real
+     FROM public.producto_variantes WHERE id_variante = $1 FOR UPDATE`,
+    [id_variante]
+  );
+  if (resPrev.rowCount === 0) throw new Error(`Variante ID ${id_variante} no encontrada.`);
+  if (resPrev.rows[0].id_producto_real !== id_producto) {
+    throw new Error(`La variante ID ${id_variante} no pertenece al producto ID ${id_producto}.`);
   }
+  stockAnterior = Number(resPrev.rows[0].stock);
 
   // Validar si la operación de egreso supera el stock disponible
   if (factor < 0 && stockAnterior < cantidad) {
@@ -75,20 +75,11 @@ async function aplicarMovimientoStock({
   // 2. Aplicar actualización según factor numérico (+1 o -1)
   const ajusteStock = cantidad * factor;
 
-  if (id_variante) {
-    const resUpd = await client.query(
-      `UPDATE public.producto_variantes SET stock = stock + $1 WHERE id_variante = $2 RETURNING stock`,
-      [ajusteStock, id_variante]
-    );
-    stockNuevo = Number(resUpd.rows[0].stock);
-  } else {
-    const resUpd = await client.query(
-      `UPDATE public.producto SET stock = stock + $1 WHERE id_producto = $2 RETURNING stock`,
-      [ajusteStock, id_producto]
-    );
-    stockNuevo = Number(resUpd.rows[0].stock);
-  }
-
+  const resUpd = await client.query(
+    `UPDATE public.producto_variantes SET stock = stock + $1 WHERE id_variante = $2 RETURNING stock`,
+    [ajusteStock, id_variante]
+  );
+  stockNuevo = Number(resUpd.rows[0].stock);
   // 3. Registro inmutable en Kardex
   const resKardex = await client.query(
     `INSERT INTO public.kardex (

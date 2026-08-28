@@ -40,30 +40,28 @@ const crearAjuste = async ({ id_motivo, observacion, id_usuario, estado = 'CONFI
 
     // 3. Procesar cada ítem del ajuste
     for (const item of items) {
-      const { id_producto, id_variante = null, stock_contado } = item;
+           const { id_producto, id_variante = null } = item;
+      const stock_contado = Number(item.stock_contado);
 
-      if (stock_contado === undefined || stock_contado < 0) {
-        throw new Error(`El stock contado para el producto ID ${id_producto} debe ser mayor o igual a 0.`);
+      if (item.stock_contado === undefined || !Number.isFinite(stock_contado) || stock_contado < 0) {
+        throw new Error(`El stock contado para el producto ID ${id_producto} debe ser un número mayor o igual a 0.`);
       }
-
       // 3.1 Obtener stock actual del sistema con bloqueo FOR UPDATE
-      let stockSistema = 0;
-      if (id_variante) {
-        const resStock = await client.query(
-          'SELECT stock FROM public.producto_variantes WHERE id_variante = $1 FOR UPDATE',
-          [id_variante]
-        );
-        if (resStock.rowCount === 0) throw new Error(`Variante ID ${id_variante} no encontrada.`);
-        stockSistema = resStock.rows[0].stock;
-      } else {
-        const resStock = await client.query(
-          'SELECT stock FROM public.producto WHERE id_producto = $1 FOR UPDATE',
-          [id_producto]
-        );
-        if (resStock.rowCount === 0) throw new Error(`Producto ID ${id_producto} no encontrado.`);
-        stockSistema = resStock.rows[0].stock;
+            // 3.1 Obtener stock actual del sistema con bloqueo FOR UPDATE
+      // El stock se maneja exclusivamente a nivel de variante.
+      if (!id_variante) {
+        throw new Error(`El ítem del producto ID ${id_producto} debe indicar una variante: el stock no se gestiona a nivel de producto.`);
       }
 
+      const resStock = await client.query(
+        'SELECT stock, id_producto AS id_producto_real FROM public.producto_variantes WHERE id_variante = $1 FOR UPDATE',
+        [id_variante]
+      );
+      if (resStock.rowCount === 0) throw new Error(`Variante ID ${id_variante} no encontrada.`);
+      if (resStock.rows[0].id_producto_real !== id_producto) {
+        throw new Error(`La variante ID ${id_variante} no pertenece al producto ID ${id_producto}.`);
+      }
+      let stockSistema = Number(resStock.rows[0].stock);
       const diferencia = stock_contado - stockSistema;
 
       // Si no hay diferencia en el conteo y ya estamos en CONFIRMADO, se omite o registra sin Kardex

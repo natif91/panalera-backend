@@ -1,6 +1,7 @@
 const pool = require("../db");
 const { AppError } = require("./errors");
 
+
 const FORMAS_PAGO_VALIDAS = [
   "efectivo",
   "debito",

@@ -47,10 +47,10 @@ app.use('/api',         require('./routes/export'));
 app.use('/ventas', require('./routes/venta'));
 app.use('/ajustes', require('./routes/ajustesRoutes'));
 app.use('/compras-sugeridas', require('./routes/comprasSugeridasRoutes'));
-app.use('/compras-sugeridas', require('./routes/comprasSugeridasRoutes'));
 app.use('/cuenta-corriente', require('./routes/cuentaCorrienteRoutes'));
 app.use('/caja', require('./routes/cajaRoutes'));
 app.use('/notas-credito', require('./routes/notaCredito'));
+app.use('/reportes', require('./routes/reporteRoutes'));
 
 // Error handler
 const errorHandler = require('./middlewares/errorHandler');

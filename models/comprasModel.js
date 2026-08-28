@@ -1,6 +1,8 @@
 const pool = require('../db');
 const stockService = require('../services/stockService');
+const cajaModel = require('./cajaModel');
 const AbastecimientoService = require('../services/AbastecimientoService');
+const { AppError } = require("./errors");
 const insertar = async ({ id_proveedor, forma_pago, estado_pago, observaciones, productos, id_usuario = null }) => {
   const client = await pool.connect();
   try {
@@ -15,31 +17,37 @@ const insertar = async ({ id_proveedor, forma_pago, estado_pago, observaciones, 
     
     const compra = compraRes.rows[0];
     let totalAcumulado = 0;
-
-    // 2. Procesar cada producto, delegar stock/kardex, actualizar costos y registrar catálogo de abastecimiento
     for (const p of productos) {
-      const subtotal = p.cantidad * p.precio_unitario;
+      if (!p.id_variante) {
+        throw new Error(`El producto ID ${p.id_producto} debe indicar una variante para poder registrar la compra.`);
+      }
+
+      const cantidad = Number(p.cantidad);
+      if (!Number.isFinite(cantidad) || cantidad <= 0) {
+        throw new Error(`Cantidad inválida para el producto ID ${p.id_producto}.`);
+      }
+
+      const subtotal = cantidad * p.precio_unitario;
       totalAcumulado += subtotal;
 
       // Registrar renglón en el detalle de la compra
       await client.query(
         `INSERT INTO detalle_compra (id_compra, id_producto, id_variante, cantidad, precio_unitario, subtotal)
          VALUES ($1, $2, $3, $4, $5, $6)`,
-        [compra.id_compra, p.id_producto, p.id_variante || null, p.cantidad, p.precio_unitario, subtotal]
+        [compra.id_compra, p.id_producto, p.id_variante, cantidad, p.precio_unitario, subtotal]
       );
 
       await stockService.aplicarMovimientoStock({
         client,
         id_producto: p.id_producto,
-        id_variante: p.id_variante || null,
-        cantidad: p.cantidad,
+        id_variante: p.id_variante,
+        cantidad,
         operacion: stockService.OPERACIONES_STOCK.COMPRA,
         tipoMovimiento: stockService.TIPOS_MOVIMIENTO.COMPRA,
         origen: { tipo: 'COMPRA', id: compra.id_compra },
         metadata: { id_usuario, motivo: 'Ingreso por compra a proveedor' },
       });
-      // --- REGISTRO RÁPIDO EN CATÁLOGO COMERCIAL (ABASTECIMIENTO) ---
-      // Se delega al AbastecimientoService para actualizar fecha_ultima_compra y ultimo_precio_compra
+      
       await AbastecimientoService.registrarUltimaCompra(
         id_proveedor,
         p.id_producto,
@@ -141,14 +149,156 @@ const obtenerTodas = async () => {
   return result.rows;
 };
 
-const actualizarEstadoPago = async (id, estado_pago, forma_pago) => {
-  const result = await pool.query(
-    `UPDATE compra SET estado_pago = $1, forma_pago = $2 WHERE id_compra = $3 RETURNING *`,
-    [estado_pago, forma_pago, id]
-  );
-  return result.rows[0];
-};
+const actualizarEstadoPago = async (
+  id,
+  estado_pago,
+  forma_pago,
+  id_usuario = null
+) => {
+  const client = await pool.connect();
 
+  try {
+    await client.query("BEGIN");
+
+    // Buscar y bloquear la compra
+    const compraRes = await client.query(
+      `
+      SELECT
+        id_compra,
+        total,
+        estado_pago,
+        forma_pago
+      FROM compra
+      WHERE id_compra = $1
+      FOR UPDATE
+      `,
+      [id]
+    );
+
+    if (compraRes.rowCount === 0) {
+      throw new AppError("Compra no encontrada.", 404);
+    }
+
+    const compra = compraRes.rows[0];
+
+    const estadoAnterior = compra.estado_pago;
+
+    // =========================================================
+    // VALIDACIONES
+    // =========================================================
+
+    if (!["pendiente", "pagado"].includes(estado_pago)) {
+      throw new AppError("Estado de pago inválido.", 400);
+    }
+
+    if (estado_pago === "pagado" && !forma_pago) {
+      throw new AppError(
+        "Debe indicar una forma de pago para marcar la compra como pagada.",
+        400
+      );
+    }
+
+    // =========================================================
+    // PENDIENTE → PAGADO
+    // =========================================================
+
+    if (
+      estadoAnterior !== "pagado" &&
+      estado_pago === "pagado"
+    ) {
+      const movimientoExistente = await client.query(
+        `
+        SELECT id_movimiento
+        FROM caja_movimiento
+        WHERE origen = 'compra'
+          AND id_referencia = $1
+          AND tipo = 'egreso'
+        LIMIT 1
+        `,
+        [id]
+      );
+
+      // Solo registrar el egreso una vez
+      if (movimientoExistente.rowCount === 0) {
+        await cajaModel.registrarMovimiento(client, {
+          tipo: "egreso",
+          origen: "compra",
+          forma_pago,
+          monto: compra.total,
+          id_referencia: id,
+          observaciones: `Pago compra #${id}`,
+          id_usuario,
+        });
+      }
+    }
+
+    // =========================================================
+    // PAGADO → PENDIENTE
+    // =========================================================
+
+    if (
+      estadoAnterior === "pagado" &&
+      estado_pago !== "pagado"
+    ) {
+      const movimiento = await client.query(
+        `
+        SELECT *
+        FROM caja_movimiento
+        WHERE origen = 'compra'
+          AND id_referencia = $1
+          AND tipo = 'egreso'
+        ORDER BY fecha DESC
+        LIMIT 1
+        `,
+        [id]
+      );
+
+      if (movimiento.rowCount > 0) {
+        const mov = movimiento.rows[0];
+
+        await cajaModel.registrarMovimiento(client, {
+          tipo: "ingreso",
+          origen: "compra",
+          forma_pago: mov.forma_pago,
+          monto: mov.monto,
+          id_referencia: id,
+          observaciones: `Reversión pago compra #${id}`,
+          id_usuario,
+        });
+      }
+    }
+
+    // =========================================================
+    // ACTUALIZAR ESTADO DE LA COMPRA
+    // =========================================================
+
+    const result = await client.query(
+      `
+      UPDATE compra
+      SET
+        estado_pago = $1,
+        forma_pago = $2
+      WHERE id_compra = $3
+      RETURNING *;
+      `,
+      [
+        estado_pago,
+        forma_pago || null,
+        id,
+      ]
+    );
+
+    await client.query("COMMIT");
+
+    return result.rows[0];
+
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
 module.exports = {
   insertar,
   obtenerDetalle,

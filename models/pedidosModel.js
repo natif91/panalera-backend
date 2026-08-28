@@ -20,17 +20,26 @@ const insertar = async ({ id_cliente, productos }) => {
     );
     const id_pedido = resPedido.rows[0].id_pedido;
 
-    for (const p of productos) {
-      const subtotalLinea = p.cantidad * p.precio_unitario;
-      
+      for (const p of productos) {
+      if (!p.id_variante) {
+        throw new Error(`El producto ID ${p.id_producto} debe indicar una variante para poder crear el pedido.`);
+      }
+
+      const cantidad = Number(p.cantidad);
+      if (!Number.isFinite(cantidad) || cantidad <= 0) {
+        throw new Error(`Cantidad inválida para el producto ID ${p.id_producto}.`);
+      }
+
+      const subtotalLinea = cantidad * p.precio_unitario;
+
       await client.query(
         `INSERT INTO public.detallepedido (id_pedido, id_producto, id_variante, cantidad, precio_unitario, subtotal) 
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [
           id_pedido,
           p.id_producto,
-          p.id_variante || null,
-          p.cantidad,
+          p.id_variante,
+          cantidad,
           p.precio_unitario,
           subtotalLinea,
         ]
@@ -40,8 +49,8 @@ const insertar = async ({ id_cliente, productos }) => {
       await stockService.aplicarMovimientoStock({
         client,
         id_producto: p.id_producto,
-        id_variante: p.id_variante || null,
-        cantidad: p.cantidad,
+        id_variante: p.id_variante,
+        cantidad,
         operacion: stockService.OPERACIONES_STOCK.DESCUENTO,
         tipoMovimiento: stockService.TIPOS_MOVIMIENTO.PEDIDO_RESERVA,
         origen: { tipo: 'PEDIDO', id: id_pedido },
