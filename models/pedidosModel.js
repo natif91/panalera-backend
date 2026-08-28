@@ -106,13 +106,21 @@ const actualizarEstado = async (id_pedido, nuevoEstado) => {
          FOR UPDATE`,
         [id_pedido]
       );
-
       for (const item of detalles.rows) {
+        if (!item.id_variante) {
+          throw new Error(`El detalle del pedido (producto ID ${item.id_producto}) no tiene variante asociada; no se puede devolver stock de forma segura.`);
+        }
+
+        const cantidad = Number(item.cantidad);
+        if (!Number.isFinite(cantidad) || cantidad <= 0) {
+          throw new Error(`Cantidad inválida al devolver stock del producto ID ${item.id_producto}.`);
+        }
+
         await stockService.aplicarMovimientoStock({
           client,
           id_producto: item.id_producto,
-          id_variante: item.id_variante || null,
-          cantidad: item.cantidad,
+          id_variante: item.id_variante,
+          cantidad,
           operacion: stockService.OPERACIONES_STOCK.DEVOLUCION,
           tipoMovimiento: stockService.TIPOS_MOVIMIENTO.PEDIDO_CANCELACION,
           origen: { tipo: 'PEDIDO', id: id_pedido },

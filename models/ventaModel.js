@@ -203,8 +203,12 @@ const insertarVentaDirecta = async ({
           throw new Error('Producto o variante inexistente');
         }
 
-        const precioUnitario = Number(p.precio_unitario);
-        const subtotal = precioUnitario * p.cantidad;
+          const precioUnitario = Number(p.precio_unitario);
+        const cantidad = Number(p.cantidad);
+        if (!Number.isFinite(cantidad) || cantidad <= 0) {
+          throw new Error(`Cantidad inválida para el producto ID ${p.id_producto}.`);
+        }
+        const subtotal = precioUnitario * cantidad;
         totalAcumulado += subtotal;
 
         await client.query(
@@ -217,7 +221,7 @@ const insertarVentaDirecta = async ({
             pedido.id_pedido,
             p.id_producto,
             p.id_variante,
-            p.cantidad,
+            cantidad,
             precioUnitario,
             subtotal,
           ]
@@ -228,7 +232,7 @@ const insertarVentaDirecta = async ({
           client,
           id_producto: p.id_producto,
           id_variante: p.id_variante,
-          cantidad: p.cantidad,
+          cantidad,
           operacion: stockService.OPERACIONES_STOCK.DESCUENTO,
           tipoMovimiento: stockService.TIPOS_MOVIMIENTO.VENTA,
           origen: { tipo: 'VENTA_DIRECTA', id: pedido.id_pedido },
