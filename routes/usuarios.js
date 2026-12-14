@@ -3,6 +3,7 @@ const { body } = require('express-validator');
 const router = express.Router();
 const usuariosController = require('../controllers/usuariosController');
 const verificarToken = require('../middlewares/auth');
+const verificarRol = require('../middlewares/roles');
 
 // Middleware de validación para registro y edición
 const validarRegistro = [
@@ -24,8 +25,21 @@ const validarRegistro = [
     .matches(/[0-9]/).withMessage('La contraseña debe contener al menos un número')
     .matches(/[^A-Za-z0-9]/).withMessage('La contraseña debe contener al menos un símbolo'),
     
-  body('rol').isIn(['cliente', 'dueno']).withMessage('El rol debe ser cliente o dueño')
+
 ];
+function verificarPropioOAdmin(req, res, next) {
+  const idObjetivo = Number(req.params.id);
+  const esPropio = req.usuario && Number(req.usuario.id) === idObjetivo;
+  const esDueno = req.usuario && req.usuario.rol === 'dueno';
+
+  if (!esPropio && !esDueno) {
+    return res.status(403).json({
+      error: 'No tenés permisos para esta acción.'
+    });
+  }
+
+  next();
+}
 
 // --- RUTAS DE USUARIOS ---
 
@@ -36,7 +50,7 @@ router.post('/registro', validarRegistro, usuariosController.registrarUsuario);
 router.post('/login', usuariosController.loginUsuario);
 
 // Obtener todos los usuarios (GET http://localhost:8080/usuarios)
-router.get('/', verificarToken, usuariosController.obtenerUsuarios);
+router.get('/', verificarToken, verificarRol(['dueno']), usuariosController.obtenerUsuarios);
 
 // --- NUEVAS RUTAS (Las que te daban 404) ---
 
@@ -44,9 +58,14 @@ router.get('/', verificarToken, usuariosController.obtenerUsuarios);
 router.put('/:id', verificarToken, validarRegistro, usuariosController.actualizarUsuario);
 
 // Eliminar usuario (DELETE http://localhost:8080/usuarios/:id)
-router.delete('/:id', verificarToken, usuariosController.eliminarUsuario);
+router.delete('/:id', verificarToken, verificarRol(['dueno']), usuariosController.eliminarUsuario);
 
 // Obtener pedidos del cliente (GET http://localhost:8080/usuarios/:id/pedidos)
-router.get('/:id/pedidos', verificarToken, usuariosController.obtenerPedidosUsuario);
+router.get(
+  '/:id/pedidos',
+  verificarToken,
+  verificarPropioOAdmin,
+  usuariosController.obtenerPedidosUsuario
+);
 
 module.exports = router;

@@ -332,6 +332,17 @@ const listarHistorialCajas = async () => {
 
   return rows;
 };
+// AGREGAR, cerca de obtenerCajaAbierta (la reutiliza)
+const exigirCajaAbierta = async (client) => {
+  const caja = await obtenerCajaAbierta(client);
+  if (!caja) {
+    throw new AppError(
+      'No hay una caja abierta. Abrí la caja antes de registrar una venta.',
+      409,
+    );
+  }
+  return caja;
+};
 
 module.exports = {
   obtenerCajaAbierta,
@@ -342,5 +353,6 @@ module.exports = {
   registrarRetiro,
   obtenerEstadoCaja,
   cerrarCaja,
+  exigirCajaAbierta,
   
 };

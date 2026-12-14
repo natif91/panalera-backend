@@ -14,7 +14,7 @@ exports.registrarUsuario = async (req, res, next) => {
     }
 
     try {
-        const { nombre, apellido, dni, telefono, email, contrasena, rol, id_direccion } = req.body;
+        const { nombre, apellido, dni, telefono, email, contrasena, id_direccion } = req.body;
 
         const emailExistente = await usuariosModel.obtenerPorEmail(email);
         if (emailExistente) return res.status(409).json({ error: "El email ya está registrado" });
@@ -29,7 +29,7 @@ exports.registrarUsuario = async (req, res, next) => {
         const nuevoUsuario = await usuariosModel.insertar({
             nombre, apellido, dni, telefono, email,
             contrasena: hash,
-            rol: rol || 'cliente',
+            rol: 'cliente',
             id_direccion: id_direccion || null,
         });
 
@@ -80,7 +80,11 @@ exports.obtenerUsuarios = async (req, res, next) => {
 exports.actualizarUsuario = async (req, res, next) => {
     try {
         const { id } = req.params;
-        const datosActualizados = req.body;
+        const datosActualizados = { ...req.body };
+
+if (req.usuario.rol !== 'dueno') {
+    delete datosActualizados.rol;
+}
 
         const usuarioEditado = await usuariosModel.actualizar(id, datosActualizados);
         

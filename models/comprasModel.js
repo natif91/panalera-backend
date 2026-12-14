@@ -2,6 +2,7 @@ const pool = require('../db');
 const stockService = require('../services/stockService');
 const cajaModel = require('./cajaModel');
 const AbastecimientoService = require('../services/AbastecimientoService');
+const cajaModel = require('./cajaModel');
 const { AppError } = require("./errors");
 const insertar = async ({ id_proveedor, forma_pago, estado_pago, observaciones, productos, id_usuario = null }) => {
   const client = await pool.connect();
@@ -159,6 +160,9 @@ const actualizarEstadoPago = async (
 
   try {
     await client.query("BEGIN");
+      if (nuevoEstado === 'pagado') {
+      await cajaModel.exigirCajaAbierta(client);
+    }
 
     // Buscar y bloquear la compra
     const compraRes = await client.query(

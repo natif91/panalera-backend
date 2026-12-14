@@ -147,6 +147,7 @@ const obtenerCuentaCliente = async (id_cliente) => {
  * cliente.
  */
 const listarClientesConSaldo = async () => {
+  console.log("🔥 ENTRE A listarClientesConSaldo");
   const { rows } = await pool.query(
     `
     SELECT
@@ -159,10 +160,12 @@ const listarClientesConSaldo = async () => {
     INNER JOIN cuenta_corriente_movimiento m ON m.id_cliente = u.id_usuario
     WHERE u.rol = 'cliente'
     GROUP BY u.id_usuario, u.nombre, u.apellido, u.dni
-    HAVING COALESCE(SUM(CASE WHEN m.tipo = 'venta' THEN m.monto ELSE -m.monto END), 0) > 0
     ORDER BY saldo DESC;
     `
   );
+  console.log("CUENTA CORRIENTE - filas encontradas:", rows.length);
+  console.table(rows);
+
   return rows;
 };
 
@@ -201,6 +204,7 @@ const registrarPago = async (
 
   try {
     await client.query("BEGIN");
+    await cajaModel.exigirCajaAbierta(client);
 
     // ==========================================
     // VERIFICAR CLIENTE

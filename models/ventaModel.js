@@ -20,6 +20,7 @@ const insertarVentaDirecta = async ({
 
   try {
     await client.query('BEGIN');
+    await cajaModel.exigirCajaAbierta(client);
 
     // ============================================================
     // DOS ORÍGENES DE LA MISMA CONCRECIÓN ECONÓMICA

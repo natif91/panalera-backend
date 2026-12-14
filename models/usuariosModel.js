@@ -36,9 +36,10 @@ const actualizar = async (id, datos) => {
   const { nombre, apellido, dni, telefono, email, rol } = datos;
   const result = await pool.query(
     `UPDATE usuario 
-     SET nombre = $1, apellido = $2, dni = $3, telefono = $4, email = $5, rol = $6
+     SET nombre = $1, apellido = $2, dni = $3, telefono = $4, email = $5,
+    rol = COALESCE($6, rol)
      WHERE id_usuario = $7 RETURNING *`,
-    [nombre, apellido, dni, telefono, email, rol, id]
+    [nombre, apellido, dni, telefono, email, rol ?? null, id]
   );
   return result.rows[0];
 };
